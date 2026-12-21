@@ -94,7 +94,7 @@ $('#run').onclick=()=>{
    $('#progress-bar').style.width=(data.done/data.total*100)+'%';
    setStatus('Testing the shuffled controls · '+data.done+' / '+data.total,c.bots.toLocaleString()+' bots per history · seed '+c.seed+' · '+((performance.now()-elapsed)/1000).toFixed(1)+'s elapsed','busy');
   }else if(data.type==='result'){
-   result={...data.result,dataset:{name:dataset.name,adjusted:dataset.adjusted,dates:dataset.dates.slice(),prices:dataset.prices.slice()},version:'1.0'};
+   result={...data.result,dataset:{name:dataset.name,adjusted:dataset.adjusted,observations:dataset.prices.length,dateRange:{start:dataset.dates[0],end:dataset.dates.at(-1)},dates:dataset.dates.slice(),prices:dataset.prices.slice()},version:'1.0'};
    worker.terminate();worker=null;busy(false);render();
    setStatus('Experiment complete',((c.shuffles+1)*c.bots).toLocaleString()+' bot simulations · '+((performance.now()-elapsed)/1000).toFixed(1)+'s · seed '+c.seed);
   }else{fail(data.message);}
@@ -117,8 +117,8 @@ function histogram(){
  $('#null-chart').innerHTML=s;
  const K=result.config.shuffles,pval=result.p.toFixed(3);
  $('#p-tag').textContent='ONE-SIDED p = '+pval;
- const conclusion=result.p<=.05?'Historical ordering is unusually favorable under this shuffle model.':'The historical median is not unusually high under this shuffle model.';
- $('#evidence').innerHTML='<b>'+conclusion+'</b><br>'+K+' controls · historical median '+pct(result.observed)+' · control medians’ 5–95% range '+pct(result.nullLow)+' to '+pct(result.nullHigh)+'. Minimum possible p = '+(1/(K+1)).toFixed(3)+'. This test assumes exchangeable returns.';
+ const conclusion=result.p<=.05?'The historical population median was higher than most shuffled-control medians. This is evidence that return ordering mattered for these fixed rules under this shuffle model.':'The historical population median was not unusually high compared with the shuffled controls. This run found little evidence that these fixed rules benefited from the original ordering.';
+ $('#evidence').innerHTML='<b>'+conclusion+'</b><br>'+K+' shuffled histories. Historical median '+pct(result.observed)+' and typical shuffled median '+pct(result.nullMedian)+'. Shuffled median range from 5th to 95th percentile: '+pct(result.nullLow)+' to '+pct(result.nullHigh)+'. P-value '+pval+'. Minimum possible p-value '+(1/(K+1)).toFixed(3)+'. A small p-value is not proof of a profitable or predictive strategy. Shuffling also removes volatility clustering and other time structure, so results depend on this specific control assumption.';
 }
 function familyResults(){
  const all=result.families.flatMap(f=>[f.real,f.control]),lo=Math.min(0,...all),hi=Math.max(.00001,...all),span=hi-lo||1;
@@ -150,9 +150,16 @@ function render(){
 }
 $('#family-filter').onchange=()=>{page=0;renderTable();};$('#search').oninput=()=>{page=0;renderTable();};
 $('#prev').onclick=()=>{page--;renderTable();};$('#next').onclick=()=>{page++;renderTable();};
+$('#export-csv').onclick=()=>{
+ if(!result)return;
+ const rows=[['bot_id','family','threshold','order_dollars','holding_observations','lookback_observations','cooldown_observations','historical_return','control_mean','control_5_percentile','control_95_percentile','maximum_drawdown','trade_count','average_exposure']];
+ result.bots.forEach((b,i)=>{const c=result.controls[i],r=result.real;rows.push([b.id,families[b.type],b.threshold,b.order,b.hold,b.lookback,b.cooldown,r.returns[i],c.mean,c.low,c.high,r.drawdowns[i],r.trades[i],r.exposure[i]]);});
+ const csv=rows.map(row=>row.map(value=>{const v=String(value??'');return /[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}).join(',')).join('\r\n');
+ const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='market-pattern-lab-bots-seed-'+result.config.seed+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 $('#export').onclick=()=>{
  if(!result)return;
- const output={...result,method:{primaryStatistic:'median terminal bot return',tail:'upper, including ties',pFormula:'(1 + controls >= observed) / (1 + shuffles)',execution:'next close after signal',costModel:'proportional per side; terminal liquidation included',seedGenerator:'mulberry32',shuffle:'Fisher-Yates without replacement',ruleVersion:'1.0',limitations:'Exchangeability control; not proof of predictability. Rules and settings must be fixed before independent validation.'}};
+ const output={...result,method:{primaryStatistic:'median terminal bot return',tail:'upper, including ties',pFormula:'(1 + controls >= observed) / (1 + shuffles)',execution:'next close after signal',costModel:'proportional per side; terminal liquidation included',seedGenerator:'mulberry32 (32-bit seed)',shuffle:'Fisher-Yates without replacement',datasetObservations:result.dataset.observations,datasetDateRange:result.dataset.dateRange,numberOfBots:result.config.bots,transactionCostBasisPointsPerSide:result.config.costBps,numberOfControls:result.config.shuffles,experimentTimestamp:result.completedAt,ruleVersion:'1.0',limitations:'Exchangeability control; not proof of predictability. Rules and settings must be fixed before independent validation.'}};
  const blob=new Blob([JSON.stringify(output,(_,v)=>ArrayBuffer.isView(v)?Array.from(v):v,2)],{type:'application/json'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='market-pattern-lab-seed-'+result.config.seed+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
