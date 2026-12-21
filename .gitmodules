@@ -1,0 +1,4 @@
+[submodule "market-pattern-lab"]
+	path = market-pattern-lab
+	url = https://github.com/SlippyGoose/Simulation.git
+	branch = market-pattern-lab-source
