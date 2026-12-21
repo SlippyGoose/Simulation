@@ -53,15 +53,37 @@ function chartDataset(controlPrices){
  $('#market-growth').textContent=pct(prices.at(-1)/first-1,1);
  $('#date-range').textContent=dataset.dates[0]+' — '+dataset.dates.at(-1);
  $('#observations').textContent=prices.length.toLocaleString()+' observations';
+ $('#dataset-adjustment').textContent=dataset.adjusted?'Indexed to 100 - adjusted closes':dataset.adjustment==='price-index'?'Indexed to 100 - price index excludes dividends':'Indexed to 100 - close adjustment not verified';
 }
 function updateDataset(){
- $('#dataset-info').textContent=dataset.prices.length.toLocaleString()+' daily prices · '+(dataset.adjusted?'Adjusted closes':'Raw closes · not split/dividend adjusted');
+ $('#dataset-info').textContent=dataset.prices.length.toLocaleString()+' daily prices - '+(dataset.adjusted?'adjusted closes':dataset.adjustment==='unknown'?'close values; corporate-action adjustment not documented':dataset.adjustment==='price-index'?'price index; dividends excluded':'close values; adjustment not verified');
  $('#import-error').textContent='';
  result=null;$('#run').disabled=false;$('#results').hidden=true;['real','control','gap'].forEach(x=>$('#stat-'+x).textContent='—');
  setStatus('Ready to explore','Run the population on historical prices and repeated shuffled controls.');
  chartDataset();
 }
-$('#dataset').onchange=()=>{dataset=$('#dataset').value==='aapl'?sample:window.importedData;updateDataset();};
+const builtInDatasets={
+ 'aapl-long':{file:'aapl-2007-2016.csv',name:'AAPL - Apple long sample',adjusted:false,adjustment:'unknown',source:'Plotly stockdata.csv'},
+ msft:{file:'msft-2007-2016.csv',name:'MSFT - Microsoft',adjusted:false,adjustment:'unknown',source:'Plotly stockdata.csv'},
+ ibm:{file:'ibm-2007-2016.csv',name:'IBM - IBM',adjusted:false,adjustment:'unknown',source:'Plotly stockdata.csv'},
+ sbux:{file:'sbux-2007-2016.csv',name:'SBUX - Starbucks',adjusted:false,adjustment:'unknown',source:'Plotly stockdata.csv'},
+ gspc:{file:'gspc-2007-2016.csv',name:'GSPC - S&P 500 price index',adjusted:false,adjustment:'price-index',source:'Plotly stockdata.csv'}
+};
+let datasetLoadToken=0;
+$('#dataset').onchange=async()=>{
+ const token=++datasetLoadToken,key=$('#dataset').value;
+ if(key==='custom'){dataset=window.importedData;updateDataset();return;}
+ if(key==='aapl'){dataset=sample;updateDataset();return;}
+ const preset=builtInDatasets[key];
+ if(!preset)return;
+ $('#run').disabled=true;setStatus('Loading '+preset.name,'Reading the bundled daily price series.');
+ try{
+  const response=await fetch('./data/'+preset.file);if(!response.ok)throw new Error('Could not load this bundled dataset.');
+  const parsed=parseCSV(await response.text());
+  if(token!==datasetLoadToken)return;
+  dataset={...parsed,name:preset.name,adjusted:preset.adjusted,adjustment:preset.adjustment,source:preset.source};updateDataset();
+ }catch(error){if(token===datasetLoadToken){$('#run').disabled=true;setStatus('Dataset could not load',error.message);}}
+};
 $('#import').onclick=()=>$('#csv').click();
 $('#csv').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
@@ -94,7 +116,7 @@ $('#run').onclick=()=>{
    $('#progress-bar').style.width=(data.done/data.total*100)+'%';
    setStatus('Testing the shuffled controls · '+data.done+' / '+data.total,c.bots.toLocaleString()+' bots per history · seed '+c.seed+' · '+((performance.now()-elapsed)/1000).toFixed(1)+'s elapsed','busy');
   }else if(data.type==='result'){
-   result={...data.result,dataset:{name:dataset.name,adjusted:dataset.adjusted,observations:dataset.prices.length,dateRange:{start:dataset.dates[0],end:dataset.dates.at(-1)},dates:dataset.dates.slice(),prices:dataset.prices.slice()},version:'1.0'};
+   result={...data.result,dataset:{name:dataset.name,source:dataset.source||'User import or bundled Apple sample',adjusted:dataset.adjusted,observations:dataset.prices.length,dateRange:{start:dataset.dates[0],end:dataset.dates.at(-1)},dates:dataset.dates.slice(),prices:dataset.prices.slice()},version:'1.0'};
    worker.terminate();worker=null;busy(false);render();
    setStatus('Experiment complete',((c.shuffles+1)*c.bots).toLocaleString()+' bot simulations · '+((performance.now()-elapsed)/1000).toFixed(1)+'s · seed '+c.seed);
   }else{fail(data.message);}
